@@ -1,5 +1,6 @@
 import { Home, Store, Tag } from 'lucide-react';
 import { TopView } from '../types';
+import { CongoFlag } from './CongoFlag';
 
 interface DiscreetAdminFooterProps {
   onNavigate: (view: TopView) => void;
@@ -50,6 +51,11 @@ export function DiscreetAdminFooter({
           <span>Pharmacie</span>
         </button>
       </nav>
+
+      <p className="text-[11px] text-muted text-center inline-flex items-center justify-center gap-1.5">
+        <CongoFlag className="w-4 h-3" />
+        <span>Fait au Congo, pour les pharmacies du Congo</span>
+      </p>
 
       <button
         type="button"

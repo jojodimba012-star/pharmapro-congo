@@ -17,6 +17,7 @@ import { formatFCFA } from '../lib/format';
 import { GeneratedVideo, generatePromoVideo, triggerDownload } from '../lib/videoGenerator';
 import { ThemeMode, ThemeToggle } from './ThemeToggle';
 import { PWAInstallButton } from './PWAInstallButton';
+import { CongoFlag } from './CongoFlag';
 
 interface LandingViewProps {
   theme: ThemeMode;
@@ -84,9 +85,10 @@ export function LandingView({
             <button
               type="button"
               onClick={() => setNavMenuOpen((prev) => !prev)}
-              className="inline-flex items-center gap-1 px-1.5 sm:px-3 py-1.5 rounded-lg text-sm sm:text-base font-display font-bold tracking-tight text-white hover:bg-white/10 transition-colors whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-1.5 sm:px-3 py-1.5 rounded-lg text-sm sm:text-base font-display font-bold tracking-tight text-white hover:bg-white/10 transition-colors whitespace-nowrap cursor-pointer"
             >
               <span>PharmaPro Congo</span>
+              <CongoFlag className="w-5 h-3.5" />
               <ChevronDown
                 className={`w-4 h-4 shrink-0 transition-transform ${
                   navMenuOpen ? 'rotate-180' : ''
@@ -152,17 +154,23 @@ export function LandingView({
       {/* Hero Section centré : Grand logo 200x200 en haut, textes en dessous, boutons en bas */}
       <section className="relative z-10 max-w-4xl mx-auto px-4 sm:px-6 pt-6 sm:pt-9 pb-10 sm:pb-14">
         <div className="flex flex-col items-center text-center">
-          {/* Grand logo PharmaPro officiel 200x200 devant */}
-          <div className="relative z-10 w-[200px] h-[200px] rounded-3xl bg-white border-2 border-[#D4AF37]/70 shadow-[0_14px_34px_rgba(14,122,77,0.18)] dark:shadow-[0_16px_40px_rgba(0,0,0,0.45)] p-2 flex items-center justify-center">
-            <img
-              src={LOGO_URL}
-              alt="Logo officiel PharmaPro Congo"
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-contain rounded-2xl"
-            />
+          {/* Grand logo PharmaPro officiel 200x200 avec drapeau du Congo bien visible */}
+          <div className="relative z-10 inline-flex items-center justify-center">
+            <div className="w-[200px] h-[200px] rounded-3xl bg-white border-2 border-[#D4AF37]/70 shadow-[0_14px_34px_rgba(14,122,77,0.18)] dark:shadow-[0_16px_40px_rgba(0,0,0,0.45)] p-2 flex items-center justify-center">
+              <img
+                src={LOGO_URL}
+                alt="Logo officiel PharmaPro Congo"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-contain rounded-2xl"
+              />
+            </div>
+            <span className="absolute -top-2 -right-3 bg-white dark:bg-[#13261D] p-1.5 rounded-xl border border-[#D4AF37]/70 shadow-md inline-flex items-center justify-center">
+              <CongoFlag className="w-8 h-[22px] rounded-[3px]" />
+            </span>
           </div>
-          <p className="mt-3 text-sm sm:text-base font-extrabold tracking-[0.26em] uppercase text-[#0E7A4D] dark:text-[#6EE7B7]">
-            PHARMAPRO CONGO
+          <p className="mt-3 text-sm sm:text-base font-extrabold tracking-[0.26em] uppercase text-[#0E7A4D] dark:text-[#6EE7B7] inline-flex items-center justify-center gap-2">
+            <span>PHARMAPRO CONGO</span>
+            <CongoFlag className="w-6 h-4 rounded-[2px]" />
           </p>
 
           {/* Textes centrés sous le grand logo */}
@@ -636,12 +644,14 @@ export function LandingView({
             </button>
           </nav>
 
-          <p className="text-xs text-muted text-center">
+          <p className="text-xs text-muted text-center inline-flex flex-wrap items-center justify-center gap-1.5">
+            <CongoFlag className="w-5 h-3.5" />
+            <span>Fait au Congo, pour les pharmacies du Congo</span>
+            <span>·</span>
             <span className="font-display font-bold text-title">
               PharmaPro Congo
-            </span>{' '}
-            · Gère ta pharmacie autrement · Paiements : Espèces, MTN MoMo, Airtel
-            Money
+            </span>
+            <span>· Paiements : Espèces, MTN MoMo, Airtel Money</span>
           </p>
 
           <button
