@@ -4,18 +4,12 @@ import { LOGO_URL } from '../types';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
 export function PWAInstallButton() {
-  const { isInstallable, isInstalled, install } = usePWAInstall();
+  const { isInstallable, install } = usePWAInstall();
   const [showHelp, setShowHelp] = useState(false);
-
-  // Déjà installée en mode plein écran standalone : on masque le bouton
-  if (isInstalled) {
-    return null;
-  }
 
   const handleClick = async () => {
     if (isInstallable) {
-      const accepted = await install();
-      if (accepted) return;
+      await install();
       return;
     }
     setShowHelp(true);
@@ -26,10 +20,10 @@ export function PWAInstallButton() {
       <button
         type="button"
         onClick={handleClick}
-        className="px-6 py-3.5 rounded-xl bg-[#0E7A4D] hover:bg-[#0A5E3B] text-white border-2 border-[#D4AF37] font-bold text-base inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer shadow-sm transition-colors"
+        className="w-full px-6 py-3.5 rounded-xl bg-[#0A5E3B] hover:bg-[#07472C] text-white border-2 border-[#D4AF37] font-bold text-base inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer shadow-md transition-colors"
       >
-        <Download className="w-4 h-4 text-[#FACC15] shrink-0" />
-        <span>Télécharger l’Application</span>
+        <Download className="w-5 h-5 text-[#FACC15] shrink-0" />
+        <span>Télécharger l'Application</span>
       </button>
 
       {showHelp && (

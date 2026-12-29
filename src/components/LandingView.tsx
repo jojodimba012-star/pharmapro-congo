@@ -195,40 +195,38 @@ export function LandingView({
           </button>
 
           {/* Boutons centrés sous les textes */}
-          <div className="mt-8 w-full max-w-2xl flex flex-col gap-3">
-            <div className="flex flex-col sm:flex-row gap-3 justify-center">
-              <button
-                type="button"
-                onClick={() => onOpenSubscribe('petite')}
-                className="gold-btn btn-focus px-6 py-3.5 rounded-xl font-bold text-base inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
-              >
-                Faire une demande d’abonnement
-                <ArrowRight className="w-4 h-4" />
-              </button>
-              <PWAInstallButton />
-            </div>
+          <div className="mt-7 w-full max-w-md flex flex-col gap-3">
+            <button
+              type="button"
+              onClick={() => onOpenSubscribe('petite')}
+              className="w-full gold-btn btn-focus px-6 py-3.5 rounded-xl font-bold text-base inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+            >
+              Faire une demande d’abonnement
+              <ArrowRight className="w-4 h-4" />
+            </button>
 
-            <div className="flex flex-col sm:flex-row gap-3 justify-center pt-1">
-              <button
-                type="button"
-                onClick={handleDownloadVideo}
-                disabled={videoGenerating}
-                className="px-6 py-3.5 rounded-xl border border-[#0E7A4D] dark:border-[#6EE7B7] text-[#0E7A4D] dark:text-[#6EE7B7] font-semibold text-base hover:bg-emerald-brand-soft transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-60"
-              >
-                <Download className="w-4 h-4" />
-                {videoGenerating
-                  ? `Création vidéo (${videoProgress}%)`
-                  : 'Télécharger la vidéo (MP4)'}
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('pharmapro')}
-                className="emerald-btn btn-focus px-8 py-3.5 rounded-xl font-bold text-base inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer shadow-md"
-              >
-                Ouvrir l’espace Pharmacie
-                <ArrowRight className="w-5 h-5" />
-              </button>
-            </div>
+            <PWAInstallButton />
+
+            <button
+              type="button"
+              onClick={handleDownloadVideo}
+              disabled={videoGenerating}
+              className="w-full px-6 py-3.5 rounded-xl border border-[#0E7A4D] dark:border-[#6EE7B7] text-[#0E7A4D] dark:text-[#6EE7B7] font-semibold text-base hover:bg-emerald-brand-soft transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-60"
+            >
+              <Download className="w-4 h-4" />
+              {videoGenerating
+                ? `Création vidéo (${videoProgress}%)`
+                : 'Télécharger la vidéo (MP4)'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('pharmapro')}
+              className="w-full emerald-btn btn-focus px-8 py-3.5 rounded-xl font-bold text-base inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer shadow-md"
+            >
+              Ouvrir l’espace Pharmacie
+              <ArrowRight className="w-5 h-5" />
+            </button>
 
             {videoError && (
               <p className="text-sm text-[#B42318] dark:text-[#FCA5A5]">
