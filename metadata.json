@@ -1,0 +1,6 @@
+{
+  "name": "PharmaPro Congo",
+  "description": "Gère ta pharmacie autrement — Gestion des stocks, ventes, alertes péremption et abonnements FCFA pour pharmacies et dépôts pharmaceutiques au Congo.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
