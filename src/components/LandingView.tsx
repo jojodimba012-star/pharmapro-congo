@@ -16,6 +16,7 @@ import { LOGO_URL, PharmacySize, PHARMAPRO_PLANS, TopView } from '../types';
 import { formatFCFA } from '../lib/format';
 import { GeneratedVideo, generatePromoVideo, triggerDownload } from '../lib/videoGenerator';
 import { ThemeMode, ThemeToggle } from './ThemeToggle';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface LandingViewProps {
   theme: ThemeMode;
@@ -194,7 +195,7 @@ export function LandingView({
           </button>
 
           {/* Boutons centrés sous les textes */}
-          <div className="mt-8 w-full max-w-xl flex flex-col gap-3">
+          <div className="mt-8 w-full max-w-2xl flex flex-col gap-3">
             <div className="flex flex-col sm:flex-row gap-3 justify-center">
               <button
                 type="button"
@@ -204,6 +205,10 @@ export function LandingView({
                 Faire une demande d’abonnement
                 <ArrowRight className="w-4 h-4" />
               </button>
+              <PWAInstallButton />
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-3 justify-center pt-1">
               <button
                 type="button"
                 onClick={handleDownloadVideo}
@@ -215,6 +220,14 @@ export function LandingView({
                   ? `Création vidéo (${videoProgress}%)`
                   : 'Télécharger la vidéo (MP4)'}
               </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('pharmapro')}
+                className="emerald-btn btn-focus px-8 py-3.5 rounded-xl font-bold text-base inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer shadow-md"
+              >
+                Ouvrir l’espace Pharmacie
+                <ArrowRight className="w-5 h-5" />
+              </button>
             </div>
 
             {videoError && (
@@ -222,17 +235,6 @@ export function LandingView({
                 {videoError}
               </p>
             )}
-
-            <div className="pt-1 flex justify-center">
-              <button
-                type="button"
-                onClick={() => onNavigate('pharmapro')}
-                className="emerald-btn btn-focus w-full sm:w-auto px-10 py-4 rounded-xl font-bold text-base sm:text-lg inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer shadow-md"
-              >
-                Ouvrir l’espace Pharmacie
-                <ArrowRight className="w-5 h-5" />
-              </button>
-            </div>
           </div>
         </div>
 
