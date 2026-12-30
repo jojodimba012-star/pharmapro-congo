@@ -1,3 +1,13 @@
+import {
+  BabyProfile,
+  DeliveryOrder,
+  HealthTontine,
+  PhClient,
+  PharmacistAppointment,
+  SupplierOrder,
+  WhatsAppReminderLog,
+} from './typesPharma';
+
 export type PharmacySize = 'petite' | 'grande';
 
 export type SubscriptionPlan = 'mensuel' | 'trimestriel' | 'annuel';
@@ -23,9 +33,17 @@ export type TopView = 'accueil' | 'pharmapro' | 'superadmin';
 export type PharmaTab =
   | 'dashboard'
   | 'stocks'
+  | 'stock_commandes'
   | 'inventaire'
   | 'peremptions'
   | 'ventes'
+  | 'livraisons'
+  | 'clients'
+  | 'abonnements_chroniques'
+  | 'fidelite'
+  | 'rendez_vous'
+  | 'espace_bebe'
+  | 'tontine'
   | 'equipe'
   | 'journal'
   | 'abonnement'
@@ -56,6 +74,10 @@ export interface PharmacyAccount {
   trainingDate?: string;
   trainedPeople?: string;
   isBlocked?: boolean;
+  autoOrderEnabled?: boolean;
+  isOnDutyToday?: boolean;
+  whatsappRemindersEnabled?: boolean;
+  whatsappTemplate?: string;
   createdAt: string;
 }
 
@@ -155,6 +177,23 @@ export interface SubscriptionRequest {
   processedAt?: string;
 }
 
+export interface ChronicSubscription {
+  id: string;
+  accountId: string;
+  clientId: string;
+  clientName: string;
+  clientPhone: string;
+  disease: 'Tension' | 'Diabète' | 'Asthme' | 'Autre';
+  packType: 'tension' | 'diabete' | 'asthme';
+  packName: string;
+  monthlyPrice: number;
+  startDate: string;
+  renewalDay: number;
+  status: 'actif' | 'a_renouveler';
+  preparedThisMonth: boolean;
+  createdAt: string;
+}
+
 export interface AppState {
   accounts: PharmacyAccount[];
   members: TeamMember[];
@@ -163,6 +202,14 @@ export interface AppState {
   sales: Sale[];
   payments: PaymentRecord[];
   requests: SubscriptionRequest[];
+  clients: PhClient[];
+  chronicSubscriptions: ChronicSubscription[];
+  supplierOrders: SupplierOrder[];
+  deliveryOrders: DeliveryOrder[];
+  whatsappReminders: WhatsAppReminderLog[];
+  appointments: PharmacistAppointment[];
+  babyProfiles: BabyProfile[];
+  tontines: HealthTontine[];
   activePharmaAccountId: string;
   currentUserId: string | null;
 }

@@ -1,12 +1,15 @@
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Award,
+  Camera,
   CheckCircle2,
   Minus,
   Plus,
   Printer,
   RotateCcw,
   ShoppingCart,
+  Trash2,
   X,
 } from 'lucide-react';
 import {
@@ -16,6 +19,7 @@ import {
   Sale,
   TeamMember,
 } from '../../types';
+import { CartSaleItem, PhClient } from '../../typesPharma';
 import {
   formatDateTimeFR,
   formatFCFA,
@@ -32,11 +36,23 @@ interface SalesSectionProps {
   permissions: RolePermissions;
   pharmacyName: string;
   teamMembers: TeamMember[];
+  clients: PhClient[];
+  pendingCartItems?: CartSaleItem[];
+  onClearPendingCartItems?: () => void;
+  onOpenScanPrescription?: () => void;
   onRecordSale: (payload: {
     medicineId: string;
     quantity: number;
     paymentMethod: PaymentMethod;
+    clientId?: string;
+    useLoyaltyDiscount?: boolean;
   }) => Sale | null;
+  onRecordCartSale?: (payload: {
+    items: CartSaleItem[];
+    paymentMethod: PaymentMethod;
+    clientId?: string;
+    useLoyaltyDiscount?: boolean;
+  }) => Sale[];
   onCancelSale: (saleId: string) => void;
 }
 
@@ -49,7 +65,12 @@ export function SalesSection({
   permissions,
   pharmacyName,
   teamMembers,
+  clients,
+  pendingCartItems,
+  onClearPendingCartItems,
+  onOpenScanPrescription,
   onRecordSale,
+  onRecordCartSale,
   onCancelSale,
 }: SalesSectionProps) {
   const isCounterMode = currentUser.role === 'vendeur';
@@ -63,20 +84,83 @@ export function SalesSection({
     availableMedicines[0]?.id ?? selectableMedicines[0]?.id ?? ''
   );
   const [quantity, setQuantity] = useState(1);
+  const [cart, setCart] = useState<CartSaleItem[]>([]);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('especes');
+  const [selectedClientId, setSelectedClientId] = useState<string>('');
+  const [useLoyaltyDiscount, setUseLoyaltyDiscount] = useState<boolean>(false);
   const [historyFilter, setHistoryFilter] = useState<HistoryFilter>('jour');
   const [sellerFilter, setSellerFilter] = useState<string>('tous');
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
-  const [receiptSale, setReceiptSale] = useState<Sale | null>(null);
+  const [receiptSales, setReceiptSales] = useState<Sale[] | null>(null);
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (pendingCartItems && pendingCartItems.length > 0) {
+      setCart((prev) => {
+        const merged = [...prev];
+        for (const incoming of pendingCartItems) {
+          const existingIdx = merged.findIndex(
+            (i) => i.medicineId === incoming.medicineId
+          );
+          const med = medicines.find((m) => m.id === incoming.medicineId);
+          const maxQty = med ? med.quantity : incoming.quantity;
+          if (existingIdx >= 0) {
+            merged[existingIdx] = {
+              ...merged[existingIdx],
+              quantity: Math.min(
+                maxQty,
+                merged[existingIdx].quantity + incoming.quantity
+              ),
+            };
+          } else {
+            merged.push({
+              ...incoming,
+              quantity: Math.min(maxQty, Math.max(1, incoming.quantity)),
+            });
+          }
+        }
+        return merged;
+      });
+      setSuccessMsg(
+        `${pendingCartItems.length} médicament(s) de l’ordonnance ajoutés au panier.`
+      );
+      setError('');
+      onClearPendingCartItems?.();
+    }
+  }, [pendingCartItems, medicines, onClearPendingCartItems]);
 
   const selectedMed = medicines.find((m) => m.id === selectedMedId) ?? null;
   const expiry = selectedMed ? getExpiryStatus(selectedMed.expirationDate) : null;
-  const totalPreview = selectedMed ? quantity * selectedMed.sellingPrice : 0;
-  const profitPreview = selectedMed
-    ? quantity * (selectedMed.sellingPrice - selectedMed.purchasePrice)
-    : 0;
+  const selectedClient = clients.find((c) => c.id === selectedClientId) ?? null;
+  const clientHasLoyaltyDiscount = (selectedClient?.loyaltyPoints ?? 0) >= 1000;
+
+  const isCartActive = cart.length > 0;
+
+  const rawTotalPreview = isCartActive
+    ? cart.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0)
+    : selectedMed
+      ? quantity * selectedMed.sellingPrice
+      : 0;
+
+  const rawProfitPreview = isCartActive
+    ? cart.reduce((sum, item) => {
+        const med = medicines.find((m) => m.id === item.medicineId);
+        const cost = med ? med.purchasePrice : 0;
+        return sum + (item.unitPrice - cost) * item.quantity;
+      }, 0)
+    : selectedMed
+      ? quantity * (selectedMed.sellingPrice - selectedMed.purchasePrice)
+      : 0;
+
+  const finalTotalPreview =
+    useLoyaltyDiscount && clientHasLoyaltyDiscount
+      ? Math.round(rawTotalPreview * 0.95)
+      : rawTotalPreview;
+  const finalProfitPreview =
+    useLoyaltyDiscount && clientHasLoyaltyDiscount
+      ? Math.round(rawProfitPreview * 0.95)
+      : rawProfitPreview;
 
   const now = useMemo(() => new Date(), []);
 
@@ -137,10 +221,113 @@ export function SalesSection({
     });
   };
 
+  const handleAddSelectedToCart = () => {
+    setError('');
+    setSuccessMsg(null);
+    if (!selectedMed) {
+      setError('Veuillez choisir un médicament.');
+      return;
+    }
+    if (expiry && expiry.level === 'perime') {
+      setError('Ajout bloqué : ce médicament est PÉRIMÉ.');
+      return;
+    }
+    if (quantity <= 0 || quantity > selectedMed.quantity) {
+      setError('Quantité indisponible en stock.');
+      return;
+    }
+
+    setCart((prev) => {
+      const idx = prev.findIndex((c) => c.medicineId === selectedMed.id);
+      if (idx >= 0) {
+        const nextQty = Math.min(selectedMed.quantity, prev[idx].quantity + quantity);
+        return prev.map((c, i) => (i === idx ? { ...c, quantity: nextQty } : c));
+      }
+      return [
+        ...prev,
+        {
+          medicineId: selectedMed.id,
+          medicineName: selectedMed.name,
+          quantity,
+          unitPrice: selectedMed.sellingPrice,
+        },
+      ];
+    });
+    setQuantity(1);
+  };
+
+  const updateCartItemQty = (medicineId: string, delta: number) => {
+    const med = medicines.find((m) => m.id === medicineId);
+    const maxQty = med ? med.quantity : 99;
+    setCart((prev) =>
+      prev.map((item) => {
+        if (item.medicineId !== medicineId) return item;
+        const next = Math.min(maxQty, Math.max(1, item.quantity + delta));
+        return { ...item, quantity: next };
+      })
+    );
+  };
+
+  const removeCartItem = (medicineId: string) => {
+    setCart((prev) => prev.filter((item) => item.medicineId !== medicineId));
+  };
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     setError('');
     setSuccessMsg(null);
+
+    if (isCartActive) {
+      for (const item of cart) {
+        const med = medicines.find((m) => m.id === item.medicineId);
+        if (!med || med.quantity < item.quantity) {
+          setError(`Stock insuffisant pour ${item.medicineName}.`);
+          return;
+        }
+        if (getExpiryStatus(med.expirationDate).level === 'perime') {
+          setError(`Vente bloquée : ${item.medicineName} est PÉRIMÉ.`);
+          return;
+        }
+      }
+
+      if (onRecordCartSale) {
+        const recordedList = onRecordCartSale({
+          items: cart,
+          paymentMethod,
+          clientId: selectedClientId || undefined,
+          useLoyaltyDiscount: useLoyaltyDiscount && clientHasLoyaltyDiscount,
+        });
+        if (recordedList.length > 0) {
+          setReceiptSales(recordedList);
+          setSuccessMsg(
+            `Vente du panier encaissée : ${recordedList.length} article(s) (${formatFCFA(finalTotalPreview)}).`
+          );
+          setCart([]);
+          setUseLoyaltyDiscount(false);
+        }
+      } else {
+        const recorded: Sale[] = [];
+        for (const item of cart) {
+          const s = onRecordSale({
+            medicineId: item.medicineId,
+            quantity: item.quantity,
+            paymentMethod,
+            clientId: selectedClientId || undefined,
+            useLoyaltyDiscount: useLoyaltyDiscount && clientHasLoyaltyDiscount,
+          });
+          if (s) recorded.push(s);
+        }
+        if (recorded.length > 0) {
+          setReceiptSales(recorded);
+          setSuccessMsg(
+            `Vente du panier encaissée : ${recorded.length} article(s) (${formatFCFA(finalTotalPreview)}).`
+          );
+          setCart([]);
+          setUseLoyaltyDiscount(false);
+        }
+      }
+      return;
+    }
 
     if (!selectedMed) {
       setError('Veuillez choisir un médicament.');
@@ -167,16 +354,23 @@ export function SalesSection({
       medicineId: selectedMed.id,
       quantity,
       paymentMethod,
+      clientId: selectedClientId || undefined,
+      useLoyaltyDiscount: useLoyaltyDiscount && clientHasLoyaltyDiscount,
     });
 
     if (recorded) {
-      setReceiptSale(recorded);
+      setReceiptSales([recorded]);
       setSuccessMsg(
-        `Vente encaissée : ${quantity} × ${selectedMed.name} (${formatFCFA(totalPreview)}).`
+        `Vente encaissée : ${quantity} × ${selectedMed.name} (${formatFCFA(finalTotalPreview)}).`
       );
       setQuantity(1);
+      setUseLoyaltyDiscount(false);
     }
   };
+
+  const receiptTotal = receiptSales
+    ? receiptSales.reduce((sum, s) => sum + s.totalPrice, 0)
+    : 0;
 
   return (
     <div className="space-y-6">
@@ -193,6 +387,17 @@ export function SalesSection({
         </div>
 
         <div className="flex flex-wrap gap-3">
+          {onOpenScanPrescription && (
+            <button
+              type="button"
+              onClick={onOpenScanPrescription}
+              className="gold-btn btn-focus px-4 py-3 rounded-xl text-sm font-bold inline-flex items-center gap-2 cursor-pointer whitespace-nowrap shadow-sm"
+            >
+              <Camera className="w-4 h-4" />
+              <span>📸 Scanner Ordonnance</span>
+            </button>
+          )}
+
           <div className="bg-emerald-brand-soft border border-emerald-brand-border rounded-xl px-5 py-3">
             <div className="text-xs font-medium text-[#0E7A4D] dark:text-[#6EE7B7]">
               {permissions.canSeeTotalPharmacyRevenue
@@ -222,13 +427,25 @@ export function SalesSection({
         onSubmit={handleSubmit}
         className="bg-card border border-line rounded-2xl p-5 sm:p-6 space-y-5"
       >
-        <div className="flex items-center gap-2 text-base font-bold text-title">
-          <ShoppingCart className="w-5 h-5 text-[#0E7A4D] dark:text-[#6EE7B7]" />
-          <span>{isCounterMode ? 'Nouvel encaissement' : 'Enregistrer une vente'}</span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-base font-bold text-title">
+            <ShoppingCart className="w-5 h-5 text-[#0E7A4D] dark:text-[#6EE7B7]" />
+            <span>{isCounterMode ? 'Nouvel encaissement' : 'Enregistrer une vente'}</span>
+          </div>
+          {onOpenScanPrescription && (
+            <button
+              type="button"
+              onClick={onOpenScanPrescription}
+              className="text-xs font-bold text-[#0E7A4D] dark:text-[#6EE7B7] hover:underline inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Camera className="w-3.5 h-3.5" />
+              Scanner une ordonnance photo IA
+            </button>
+          )}
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
-          <div className={isCounterMode ? 'md:col-span-12' : 'md:col-span-6'}>
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+          <div className={isCounterMode ? 'md:col-span-12' : 'md:col-span-5'}>
             <label className="block text-sm font-medium text-body mb-1.5">
               Médicament
             </label>
@@ -264,7 +481,7 @@ export function SalesSection({
             </select>
           </div>
 
-          <div className={isCounterMode ? 'md:col-span-6' : 'md:col-span-3'}>
+          <div className={isCounterMode ? 'md:col-span-5' : 'md:col-span-2'}>
             <label className="block text-sm font-medium text-body mb-1.5">
               Quantité
             </label>
@@ -306,7 +523,7 @@ export function SalesSection({
             )}
           </div>
 
-          <div className={isCounterMode ? 'md:col-span-6' : 'md:col-span-3'}>
+          <div className={isCounterMode ? 'md:col-span-7' : 'md:col-span-3'}>
             <label className="block text-sm font-medium text-body mb-1.5">
               Mode de paiement
             </label>
@@ -341,16 +558,145 @@ export function SalesSection({
               </select>
             )}
           </div>
+
+          <div className={isCounterMode ? 'md:col-span-12' : 'md:col-span-2'}>
+            <button
+              type="button"
+              onClick={handleAddSelectedToCart}
+              disabled={!selectedMed || expiry?.level === 'perime'}
+              className="w-full px-3.5 py-2.5 rounded-xl border border-[#0E7A4D] text-[#0E7A4D] dark:text-[#6EE7B7] font-bold text-xs sm:text-sm hover:bg-emerald-brand-soft transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>Panier</span>
+            </button>
+          </div>
         </div>
 
-        {!isCounterMode && expiry && expiry.level === 'perime' && (
+        {/* Panier multi-articles (peuplé via Scan Ordonnance IA ou bouton + Panier) */}
+        {isCartActive && (
+          <div className="bg-emerald-brand-soft/60 border border-emerald-brand-border rounded-xl p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-sm font-bold text-title flex items-center gap-2">
+                <ShoppingCart className="w-4 h-4 text-[#0E7A4D] dark:text-[#6EE7B7]" />
+                <span>Panier en cours ({cart.length} article{cart.length > 1 ? 's' : ''})</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCart([])}
+                className="text-xs font-semibold text-[#B42318] dark:text-[#FCA5A5] hover:underline cursor-pointer"
+              >
+                Vider le panier
+              </button>
+            </div>
+
+            <div className="divide-y divide-line bg-card rounded-xl border border-line">
+              {cart.map((item) => (
+                <div
+                  key={item.medicineId}
+                  className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-sm"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="font-semibold text-title truncate">
+                      {item.medicineName}
+                    </div>
+                    <div className="text-xs font-mono text-muted">
+                      {formatFCFA(item.unitPrice)} / boîte
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => updateCartItemQty(item.medicineId, -1)}
+                      className="w-7 h-7 rounded-lg border border-line bg-subtle flex items-center justify-center cursor-pointer"
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <span className="font-mono font-bold w-6 text-center">
+                      {item.quantity}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => updateCartItemQty(item.medicineId, 1)}
+                      className="w-7 h-7 rounded-lg border border-line bg-subtle flex items-center justify-center cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="font-mono tabular-nums font-bold text-[#0E7A4D] dark:text-[#6EE7B7] min-w-[90px] text-right">
+                    {formatFCFA(item.unitPrice * item.quantity)}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => removeCartItem(item.medicineId)}
+                    aria-label="Retirer"
+                    className="p-1 text-muted hover:text-[#B42318] cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Client & Carte de Fidélité */}
+        <div className="bg-subtle border border-line rounded-xl p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <label className="text-xs font-bold text-title flex items-center gap-1.5">
+              <Award className="w-4 h-4 text-[#0E7A4D]" />
+              <span>Client & Fidélité (pour cumuler les points)</span>
+            </label>
+            {selectedClient && (
+              <span className="font-mono text-xs text-[#0E7A4D] dark:text-[#6EE7B7] font-bold">
+                Points actuels : {selectedClient.loyaltyPoints ?? 0} pts
+              </span>
+            )}
+          </div>
+
+          <select
+            value={selectedClientId}
+            onChange={(e) => {
+              setSelectedClientId(e.target.value);
+              setUseLoyaltyDiscount(false);
+            }}
+            className="w-full px-3.5 py-2.5 rounded-xl border border-line text-sm bg-card focus:outline-none focus:border-[#0E7A4D]"
+          >
+            <option value="">-- Aucun client sélectionné (Anonyme) --</option>
+            {clients.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name} ({c.phone}) — {c.loyaltyPoints ?? 0} pts
+              </option>
+            ))}
+          </select>
+
+          {selectedClient && clientHasLoyaltyDiscount && (
+            <div className="p-3 rounded-xl bg-emerald-brand-soft border border-emerald-brand-border text-[#0E7A4D] dark:text-[#6EE7B7] text-xs sm:text-sm font-semibold flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <span>
+                🎉 Bravo ! <strong>{selectedClient.name}</strong> a {selectedClient.loyaltyPoints} points, il gagne 5% de réduction sur cette vente !
+              </span>
+              <button
+                type="button"
+                onClick={() => setUseLoyaltyDiscount((prev) => !prev)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap ${
+                  useLoyaltyDiscount
+                    ? 'bg-[#0E7A4D] text-white'
+                    : 'bg-card border border-[#0E7A4D] text-[#0E7A4D]'
+                }`}
+              >
+                {useLoyaltyDiscount ? 'Réduction -5% appliquée ✓' : 'Utiliser Réduction (-5%)'}
+              </button>
+            </div>
+          )}
+        </div>
+
+        {!isCounterMode && !isCartActive && expiry && expiry.level === 'perime' && (
           <div className="p-3.5 rounded-xl bg-[#1F2421] dark:bg-[#0D1310] border border-[#4B5563] text-white text-sm font-semibold flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <span>PÉRIMÉ - Ne pas vendre ce médicament. Choisissez un autre produit.</span>
           </div>
         )}
 
-        {!isCounterMode && expiry && expiry.level === 'rouge' && (
+        {!isCounterMode && !isCartActive && expiry && expiry.level === 'rouge' && (
           <div className="p-3.5 rounded-xl bg-[#FDECEC] dark:bg-[#3A1414] border border-[#F5C2C0] dark:border-[#7F1D1D] text-[#B42318] dark:text-[#FCA5A5] text-sm font-semibold flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <span>
@@ -369,14 +715,19 @@ export function SalesSection({
                   isCounterMode ? 'text-3xl sm:text-4xl' : 'text-2xl'
                 }`}
               >
-                {formatFCFA(totalPreview)}
+                {formatFCFA(finalTotalPreview)}
+                {useLoyaltyDiscount && clientHasLoyaltyDiscount && (
+                  <span className="ml-2 text-xs font-bold text-[#0E7A4D] dark:text-[#6EE7B7]">
+                    (-5% fidélité)
+                  </span>
+                )}
               </div>
             </div>
             {permissions.canSeePurchaseAndProfit && (
               <div>
                 <div className="text-xs text-muted">Bénéfice estimé</div>
                 <div className="font-mono tabular-nums text-xl font-bold text-[#0E7A4D] dark:text-[#6EE7B7]">
-                  {formatFCFA(profitPreview)}
+                  {formatFCFA(finalProfitPreview)}
                 </div>
               </div>
             )}
@@ -385,9 +736,10 @@ export function SalesSection({
           <button
             type="submit"
             disabled={
-              !selectedMed ||
-              expiry?.level === 'perime' ||
-              selectableMedicines.length === 0
+              !isCartActive &&
+              (!selectedMed ||
+                expiry?.level === 'perime' ||
+                selectableMedicines.length === 0)
             }
             className={`gold-btn btn-focus rounded-xl font-bold cursor-pointer whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed ${
               isCounterMode
@@ -395,7 +747,11 @@ export function SalesSection({
                 : 'px-6 py-3.5 text-sm'
             }`}
           >
-            {isCounterMode ? 'Encaisser' : 'Valider la vente'}
+            {isCartActive
+              ? `Valider le panier (${cart.length})`
+              : isCounterMode
+                ? 'Encaisser'
+                : 'Valider la vente'}
           </button>
         </div>
 
@@ -410,7 +766,7 @@ export function SalesSection({
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               {successMsg}
             </span>
-            {receiptSale && (
+            {receiptSales && receiptSales.length > 0 && (
               <button
                 type="button"
                 onClick={() => window.print()}
@@ -471,17 +827,17 @@ export function SalesSection({
                     { id: 'mois', label: 'Mois' },
                     { id: 'tout', label: 'Tout' },
                   ] as { id: HistoryFilter; label: string }[]
-                ).map((tab) => (
+                ).map((t) => (
                   <button
-                    key={tab.id}
-                    onClick={() => setHistoryFilter(tab.id)}
+                    key={t.id}
+                    onClick={() => setHistoryFilter(t.id)}
                     className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                      historyFilter === tab.id
+                      historyFilter === t.id
                         ? 'bg-card text-[#0E7A4D] dark:text-[#6EE7B7] border border-line'
                         : 'text-muted hover:text-title'
                     }`}
                   >
-                    {tab.label}
+                    {t.label}
                   </button>
                 ))}
               </div>
@@ -544,7 +900,7 @@ export function SalesSection({
                       <div className="inline-flex items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => setReceiptSale(s)}
+                          onClick={() => setReceiptSales([s])}
                           className="inline-flex items-center gap-1 text-xs font-semibold text-[#0E7A4D] dark:text-[#6EE7B7] hover:underline cursor-pointer"
                           title="Afficher / Imprimer reçu"
                         >
@@ -591,13 +947,13 @@ export function SalesSection({
       </div>
 
       {/* Modal reçu imprimable */}
-      {receiptSale && (
+      {receiptSales && receiptSales.length > 0 && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <div className="bg-card text-body rounded-2xl border border-line w-full max-w-sm p-6 space-y-4">
             <div className="flex items-center justify-between no-print">
               <h3 className="text-lg font-bold text-title">Reçu de caisse</h3>
               <button
-                onClick={() => setReceiptSale(null)}
+                onClick={() => setReceiptSales(null)}
                 aria-label="Fermer"
                 className="p-2 rounded-lg text-muted hover:bg-subtle cursor-pointer"
               >
@@ -614,7 +970,7 @@ export function SalesSection({
                   Reçu PharmaPro Congo
                 </div>
                 <div className="text-xs font-mono tabular-nums text-muted mt-1">
-                  {formatDateTimeFR(receiptSale.createdAt)}
+                  {formatDateTimeFR(receiptSales[0].createdAt)}
                 </div>
               </div>
 
@@ -622,35 +978,39 @@ export function SalesSection({
                 <div className="flex justify-between gap-3">
                   <span className="text-muted">Servi par</span>
                   <span className="font-semibold text-title">
-                    {receiptSale.sellerName}
+                    {receiptSales[0].sellerName}
                   </span>
                 </div>
                 <div className="flex justify-between gap-3">
                   <span className="text-muted">Paiement</span>
                   <span className="font-semibold text-title">
-                    {PAYMENT_METHOD_LABELS[receiptSale.paymentMethod]}
+                    {PAYMENT_METHOD_LABELS[receiptSales[0].paymentMethod]}
                   </span>
                 </div>
               </div>
 
-              <div className="border-t border-b border-line py-3 space-y-1">
-                <div className="font-semibold text-title">
-                  {receiptSale.medicineName}
-                </div>
-                <div className="flex justify-between text-xs font-mono tabular-nums text-muted">
-                  <span>
-                    {receiptSale.quantity} × {formatFCFA(receiptSale.unitPrice)}
-                  </span>
-                  <span className="font-bold text-title">
-                    {formatFCFA(receiptSale.totalPrice)}
-                  </span>
-                </div>
+              <div className="border-t border-b border-line py-3 space-y-2.5">
+                {receiptSales.map((rs) => (
+                  <div key={rs.id} className="space-y-0.5">
+                    <div className="font-semibold text-title">
+                      {rs.medicineName}
+                    </div>
+                    <div className="flex justify-between text-xs font-mono tabular-nums text-muted">
+                      <span>
+                        {rs.quantity} × {formatFCFA(rs.unitPrice)}
+                      </span>
+                      <span className="font-bold text-title">
+                        {formatFCFA(rs.totalPrice)}
+                      </span>
+                    </div>
+                  </div>
+                ))}
               </div>
 
               <div className="flex justify-between items-baseline pt-1">
                 <span className="font-bold text-title">TOTAL PAYÉ</span>
                 <span className="font-mono tabular-nums text-xl font-bold text-[#0E7A4D] dark:text-[#6EE7B7]">
-                  {formatFCFA(receiptSale.totalPrice)}
+                  {formatFCFA(receiptTotal)}
                 </span>
               </div>
 
@@ -662,7 +1022,7 @@ export function SalesSection({
             <div className="flex gap-2 no-print">
               <button
                 type="button"
-                onClick={() => setReceiptSale(null)}
+                onClick={() => setReceiptSales(null)}
                 className="w-1/3 py-3 px-4 rounded-xl border border-line text-sm font-semibold text-muted hover:bg-subtle cursor-pointer"
               >
                 Fermer

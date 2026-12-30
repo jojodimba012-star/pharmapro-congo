@@ -38,9 +38,17 @@ export function getRolePermissions(role: UserRole): RolePermissions {
         allowedTabs: [
           'dashboard',
           'stocks',
+          'stock_commandes',
           'inventaire',
           'peremptions',
           'ventes',
+          'livraisons',
+          'clients',
+          'abonnements_chroniques',
+          'fidelite',
+          'rendez_vous',
+          'espace_bebe',
+          'tontine',
           'equipe',
           'journal',
           'abonnement',
@@ -63,7 +71,20 @@ export function getRolePermissions(role: UserRole): RolePermissions {
         canSeeActivityLog: false,
         canManageSubscription: false,
         canSeeTotalStockCount: true,
-        allowedTabs: ['dashboard', 'stocks', 'peremptions', 'ventes', 'parametres'],
+        allowedTabs: [
+          'dashboard',
+          'stocks',
+          'stock_commandes',
+          'peremptions',
+          'ventes',
+          'livraisons',
+          'clients',
+          'abonnements_chroniques',
+          'fidelite',
+          'rendez_vous',
+          'espace_bebe',
+          'parametres',
+        ],
         defaultTab: 'dashboard',
       };
     case 'vendeur':
@@ -81,7 +102,7 @@ export function getRolePermissions(role: UserRole): RolePermissions {
         canSeeActivityLog: false,
         canManageSubscription: false,
         canSeeTotalStockCount: false,
-        allowedTabs: ['ventes', 'parametres'],
+        allowedTabs: ['ventes', 'livraisons', 'parametres'],
         defaultTab: 'ventes',
       };
     case 'gestionnaire_stock':
@@ -102,6 +123,7 @@ export function getRolePermissions(role: UserRole): RolePermissions {
         allowedTabs: [
           'dashboard',
           'stocks',
+          'stock_commandes',
           'inventaire',
           'peremptions',
           'parametres',

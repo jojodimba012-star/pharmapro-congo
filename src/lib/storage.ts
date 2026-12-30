@@ -37,6 +37,28 @@ export function loadAppState(): AppState {
       sales: Array.isArray(parsed.sales) ? parsed.sales : fallback.sales,
       payments: Array.isArray(parsed.payments) ? parsed.payments : fallback.payments,
       requests: Array.isArray(parsed.requests) ? parsed.requests : fallback.requests,
+      clients: Array.isArray(parsed.clients) ? parsed.clients : fallback.clients,
+      chronicSubscriptions: Array.isArray(parsed.chronicSubscriptions)
+        ? parsed.chronicSubscriptions
+        : fallback.chronicSubscriptions,
+      supplierOrders: Array.isArray(parsed.supplierOrders)
+        ? parsed.supplierOrders
+        : fallback.supplierOrders,
+      deliveryOrders: Array.isArray(parsed.deliveryOrders)
+        ? parsed.deliveryOrders
+        : fallback.deliveryOrders,
+      whatsappReminders: Array.isArray(parsed.whatsappReminders)
+        ? parsed.whatsappReminders
+        : fallback.whatsappReminders,
+      appointments: Array.isArray(parsed.appointments)
+        ? parsed.appointments
+        : fallback.appointments,
+      babyProfiles: Array.isArray(parsed.babyProfiles)
+        ? parsed.babyProfiles
+        : fallback.babyProfiles,
+      tontines: Array.isArray(parsed.tontines)
+        ? parsed.tontines
+        : fallback.tontines,
       activePharmaAccountId:
         parsed.activePharmaAccountId &&
         parsed.accounts.some((a) => a.id === parsed.activePharmaAccountId)

@@ -1,13 +1,23 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowRight,
+  Baby,
+  Bike,
+  Calendar,
+  Camera,
   Check,
   ChevronDown,
+  Coins,
   Download,
+  Gift,
   Home,
+  MessageCircle,
+  Pause,
   Play,
   Settings,
+  Siren,
+  Stethoscope,
   Store,
   Tag,
   X,
@@ -24,6 +34,15 @@ interface LandingViewProps {
   onToggleTheme: () => void;
   onNavigate: (view: TopView) => void;
   onOpenSubscribe: (size?: PharmacySize) => void;
+  onOpenScanPrescription: () => void;
+  onOpenDeliveryOrder: () => void;
+  onOpenOnDutyPharmacies: () => void;
+  onOpenHealthBook: () => void;
+  onOpenReferral: () => void;
+  onOpenAppointment: () => void;
+  onOpenBabySpace: () => void;
+  onOpenTontine: () => void;
+  onOpenWhatsAppReminders: () => void;
 }
 
 export function LandingView({
@@ -31,12 +50,35 @@ export function LandingView({
   onToggleTheme,
   onNavigate,
   onOpenSubscribe,
+  onOpenScanPrescription,
+  onOpenDeliveryOrder,
+  onOpenOnDutyPharmacies,
+  onOpenHealthBook,
+  onOpenReferral,
+  onOpenAppointment,
+  onOpenBabySpace,
+  onOpenTontine,
+  onOpenWhatsAppReminders,
 }: LandingViewProps) {
   const [videoGenerating, setVideoGenerating] = useState(false);
   const [videoProgress, setVideoProgress] = useState(0);
   const [videoError, setVideoError] = useState<string | null>(null);
   const [generatedVideo, setGeneratedVideo] = useState<GeneratedVideo | null>(null);
   const [navMenuOpen, setNavMenuOpen] = useState(false);
+  const promoVideoRef = useRef<HTMLVideoElement | null>(null);
+  const [isPromoPlaying, setIsPromoPlaying] = useState(false);
+
+  const handleTogglePromoVideo = () => {
+    const video = promoVideoRef.current;
+    if (!video) return;
+    if (video.paused || video.ended) {
+      video.muted = false;
+      video.volume = 1;
+      void video.play();
+    } else {
+      video.pause();
+    }
+  };
 
   const handleDownloadVideo = async () => {
     setVideoError(null);
@@ -154,6 +196,21 @@ export function LandingView({
       {/* Hero Section centré : Grand logo 200x200 en haut, textes en dessous, boutons en bas */}
       <section className="relative z-10 max-w-4xl mx-auto px-4 sm:px-6 pt-6 sm:pt-9 pb-10 sm:pb-14">
         <div className="flex flex-col items-center text-center">
+          {/* Gros bouton rouge clignotant : Pharmacie de Garde en direct */}
+          <button
+            type="button"
+            onClick={onOpenOnDutyPharmacies}
+            className="mb-4 w-full max-w-2xl px-5 py-3.5 rounded-2xl bg-[#DC2626] hover:bg-[#B91C1C] text-white font-extrabold text-sm sm:text-base shadow-[0_8px_24px_rgba(220,38,38,0.45)] border-2 border-[#FCA5A5] animate-pulse inline-flex items-center justify-center gap-2.5 cursor-pointer transition-colors"
+          >
+            <Siren className="w-5 h-5 shrink-0" />
+            <span>🚨 Pharmacie de Garde Aujourd’hui</span>
+          </button>
+
+          {/* Alerte Épidémie / Santé Publique */}
+          <div className="mb-6 w-full max-w-2xl p-4 rounded-2xl bg-[#FEF3C7] dark:bg-[#3D2C13] border border-[#F59E0B] text-[#92400E] dark:text-[#FCD34D] text-xs sm:text-sm font-semibold flex items-center justify-center gap-2.5 text-center">
+            <span>⚠️ Alerte Santé Publique (Congo) : Saison des pluies - Renforcez vos stocks d’antipaludiques (Artéméther) et de moustiquaires traitées.</span>
+          </div>
+
           {/* Grand logo PharmaPro officiel 200x200 avec drapeau du Congo bien visible */}
           <div className="relative z-10 inline-flex items-center justify-center">
             <div className="w-[200px] h-[200px] rounded-3xl bg-white border-2 border-[#D4AF37]/70 shadow-[0_14px_34px_rgba(14,122,77,0.18)] dark:shadow-[0_16px_40px_rgba(0,0,0,0.45)] p-2 flex items-center justify-center">
@@ -202,6 +259,56 @@ export function LandingView({
             <ArrowDown className="w-4 h-4 shrink-0" />
           </button>
 
+          {/* Grand cadre vidéo de présentation PharmaPro */}
+          <div className="mt-7 w-full max-w-3xl bg-card border-2 border-[#D4AF37]/80 rounded-2xl p-3 sm:p-4 shadow-[0_14px_34px_rgba(14,122,77,0.16)] dark:shadow-[0_16px_40px_rgba(0,0,0,0.45)] space-y-2.5">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <p className="text-xs sm:text-sm font-bold text-[#0E7A4D] dark:text-[#6EE7B7]">
+                🎬 Découvrez PharmaPro en vidéo
+              </p>
+              {isPromoPlaying && (
+                <button
+                  type="button"
+                  onClick={handleTogglePromoVideo}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#0E7A4D] text-white text-xs font-bold hover:bg-[#085435] transition-colors cursor-pointer"
+                >
+                  <Pause className="w-3.5 h-3.5" />
+                  <span>Pause</span>
+                </button>
+              )}
+            </div>
+
+            <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-black border border-[#0E7A4D]/40">
+              <video
+                ref={promoVideoRef}
+                src="/assets/aistudio/lv_0_20261231002145_413e3d20.mp4"
+                playsInline
+                preload="metadata"
+                controls={isPromoPlaying}
+                onPlay={() => setIsPromoPlaying(true)}
+                onPause={() => setIsPromoPlaying(false)}
+                onEnded={() => setIsPromoPlaying(false)}
+                className="w-full h-full object-contain"
+              />
+
+              {!isPromoPlaying && (
+                <button
+                  type="button"
+                  onClick={handleTogglePromoVideo}
+                  aria-label="Lancer la vidéo de présentation PharmaPro"
+                  className="absolute inset-0 flex items-center justify-center bg-black/25 hover:bg-black/15 transition-colors cursor-pointer group"
+                >
+                  <span className="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-white border-4 border-[#D4AF37] shadow-[0_8px_28px_rgba(212,175,55,0.55)] flex items-center justify-center group-hover:scale-105 transition-transform">
+                    <Play className="w-9 h-9 sm:w-11 sm:h-11 text-[#D4AF37] fill-[#D4AF37] ml-1" />
+                  </span>
+                </button>
+              )}
+            </div>
+
+            <p className="text-xs sm:text-sm font-semibold text-muted text-center pt-0.5">
+              Vente en 2 clics - Clients + Fidélité - Abonnement Tension
+            </p>
+          </div>
+
           {/* Boutons centrés sous les textes */}
           <div className="mt-7 w-full max-w-md flex flex-col gap-3">
             <button
@@ -229,6 +336,24 @@ export function LandingView({
 
             <button
               type="button"
+              onClick={onOpenScanPrescription}
+              className="w-full gold-btn btn-focus px-6 py-4 rounded-xl font-bold text-base inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer shadow-md"
+            >
+              <Camera className="w-5 h-5" />
+              <span>📸 Scanner Ordonnance</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenDeliveryOrder}
+              className="w-full px-6 py-3.5 rounded-xl bg-card border-2 border-[#0E7A4D] text-[#0E7A4D] dark:text-[#6EE7B7] font-bold text-base hover:bg-emerald-brand-soft transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer shadow-sm"
+            >
+              <Bike className="w-5 h-5" />
+              <span>🛵 Commander + Livraison 30 min</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => onNavigate('pharmapro')}
               className="w-full emerald-btn btn-focus px-8 py-3.5 rounded-xl font-bold text-base inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer shadow-md"
             >
@@ -241,6 +366,95 @@ export function LandingView({
                 {videoError}
               </p>
             )}
+          </div>
+
+          {/* 6 Services Santé & Famille Congo en accès direct */}
+          <div className="mt-7 w-full max-w-3xl space-y-4 text-left">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              {/* Espace Bébé & Maman en rose clair */}
+              <div className="rounded-2xl p-4 sm:p-5 bg-[#FDF2F8] dark:bg-[#3A1629] border-2 border-[#F9A8D4] dark:border-[#9D174D] flex flex-col justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="text-xs font-extrabold uppercase tracking-wider text-[#BE185D] dark:text-[#F9A8D4]">
+                    🧒 PharmaPro Enfant / Bébé
+                  </div>
+                  <h3 className="text-base font-bold text-[#831843] dark:text-[#FCE7F3]">
+                    Espace Bébé & Maman
+                  </h3>
+                  <p className="text-xs text-[#9D174D] dark:text-[#FBCFE8]">
+                    Bébé 6 mois : commence la bouillie, voici nos conseils + Pack Bébé du mois à 18.500 FCFA.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenBabySpace}
+                  className="w-full px-4 py-2.5 rounded-xl bg-[#DB2777] hover:bg-[#BE185D] text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                >
+                  <Baby className="w-4 h-4 shrink-0" />
+                  <span>🧒 Espace Bébé</span>
+                </button>
+              </div>
+
+              {/* Parrainage - Gagne des points */}
+              <div className="rounded-2xl p-4 sm:p-5 bg-card border-2 border-[#D4AF37] flex flex-col justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="text-xs font-extrabold uppercase tracking-wider text-[#9A7409] dark:text-[#FACC15]">
+                    🎁 Parrainage Fidélité
+                  </div>
+                  <h3 className="text-base font-bold text-title">
+                    Parraine un ami, gagne 500 points !
+                  </h3>
+                  <p className="text-xs text-muted font-mono truncate">
+                    pharmapro.cg/parrain/Marie123
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenReferral}
+                  className="w-full gold-btn btn-focus px-4 py-2.5 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Gift className="w-4 h-4 shrink-0" />
+                  <span>🎁 Parrainage (+500 pts)</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <button
+                type="button"
+                onClick={onOpenAppointment}
+                className="px-3 py-3 rounded-xl bg-card border-2 border-[#0E7A4D] text-[#0E7A4D] dark:text-[#6EE7B7] hover:bg-emerald-brand-soft text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors text-center"
+              >
+                <Calendar className="w-4 h-4 shrink-0" />
+                <span>📅 Rendez-vous</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenHealthBook}
+                className="px-3 py-3 rounded-xl bg-card border-2 border-[#0E7A4D] text-[#0E7A4D] dark:text-[#6EE7B7] hover:bg-emerald-brand-soft text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors text-center"
+              >
+                <Stethoscope className="w-4 h-4 shrink-0" />
+                <span>🩺 Carnet Santé</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenTontine}
+                className="px-3 py-3 rounded-xl bg-card border-2 border-[#D4AF37] text-[#9A7409] dark:text-[#FACC15] hover:bg-[#D4AF37]/10 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors text-center"
+              >
+                <Coins className="w-4 h-4 shrink-0" />
+                <span>💰 Tontine Santé</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenWhatsAppReminders}
+                className="px-3 py-3 rounded-xl bg-card border-2 border-[#0E7A4D] text-[#0E7A4D] dark:text-[#6EE7B7] hover:bg-emerald-brand-soft text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors text-center"
+              >
+                <MessageCircle className="w-4 h-4 shrink-0" />
+                <span>💬 Rappels WhatsApp</span>
+              </button>
+            </div>
           </div>
         </div>
 

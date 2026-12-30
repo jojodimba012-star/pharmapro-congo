@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   ActivityLog,
   AppState,
+  ChronicSubscription,
   INSTALLATION_FEES,
   Medicine,
   PaymentMethod,
@@ -15,7 +16,21 @@ import {
   TopView,
   UserRole,
 } from './types';
-import { addDays, startOfDay, toDateInputValue } from './lib/format';
+import {
+  AppointmentMotif,
+  BabyProfile,
+  CartSaleItem,
+  DeliveryOrder,
+  DeliveryOrderItem,
+  DeliveryStatus,
+  HealthRecord,
+  HealthTontine,
+  PhClient,
+  PharmacistAppointment,
+  SupplierOrder,
+  WhatsAppReminderLog,
+} from './typesPharma';
+import { addDays, formatFCFA, startOfDay, toDateInputValue } from './lib/format';
 import {
   formatHourMinuteFR,
   generateId,
@@ -29,6 +44,15 @@ import { PharmacyLoginView } from './components/PharmacyLoginView';
 import { PharmaWorkspace } from './components/PharmaWorkspace';
 import { SuperAdminPanel } from './components/SuperAdminPanel';
 import { SubscribeModal } from './components/SubscribeModal';
+import { ScanPrescriptionModal } from './components/ScanPrescriptionModal';
+import { DeliveryOrderModal } from './components/DeliveryOrderModal';
+import { OnDutyPharmaciesModal } from './components/OnDutyPharmaciesModal';
+import { ClientHealthBookModal } from './components/ClientHealthBookModal';
+import { ReferralModal } from './components/ReferralModal';
+import { AppointmentModal } from './components/AppointmentModal';
+import { BabySpaceModal } from './components/pharma/BabySpaceSection';
+import { TontineClientModal } from './components/pharma/TontineSection';
+import { WhatsAppRemindersModal } from './components/pharma/WhatsAppRemindersModal';
 import { AdminCreatePharmacyPayload } from './components/SuperAdminRegisterModal';
 import { ThemeMode } from './components/ThemeToggle';
 
@@ -68,6 +92,17 @@ export default function App() {
   const [view, setView] = useState<TopView>('accueil');
   const [adminAuthenticated, setAdminAuthenticated] = useState(false);
   const [subscribeOpen, setSubscribeOpen] = useState(false);
+  const [scanOpen, setScanOpen] = useState(false);
+  const [deliveryOpen, setDeliveryOpen] = useState(false);
+  const [onDutyOpen, setOnDutyOpen] = useState(false);
+  const [healthBookOpen, setHealthBookOpen] = useState(false);
+  const [referralOpen, setReferralOpen] = useState(false);
+  const [appointmentOpen, setAppointmentOpen] = useState(false);
+  const [babyOpen, setBabyOpen] = useState(false);
+  const [tontineOpen, setTontineOpen] = useState(false);
+  const [homeWhatsappOpen, setHomeWhatsappOpen] = useState(false);
+  const [pendingCartItems, setPendingCartItems] = useState<CartSaleItem[]>([]);
+  const [latestDeliveryOrderId, setLatestDeliveryOrderId] = useState<string | null>(null);
 
   // Synchroniser le thème global sur <html> + localStorage
   useEffect(() => {
@@ -837,22 +872,35 @@ export default function App() {
     medicineId: string;
     quantity: number;
     paymentMethod: PaymentMethod;
+    clientId?: string;
+    useLoyaltyDiscount?: boolean;
   }): Sale | null => {
     if (!currentUser) return null;
     const med = state.medicines.find((m) => m.id === payload.medicineId);
     if (!med || med.quantity < payload.quantity) return null;
 
     const now = new Date();
+    let rawTotal = med.sellingPrice * payload.quantity;
+    let profit = (med.sellingPrice - med.purchasePrice) * payload.quantity;
+    let unitPrice = med.sellingPrice;
+
+    if (payload.useLoyaltyDiscount) {
+      rawTotal = Math.round(rawTotal * 0.95);
+      profit = Math.round(profit * 0.95);
+    }
+
+    const earnedPoints = Math.floor(rawTotal / 1000) * 10;
+
     const sale: Sale = {
       id: generateId('sale'),
       accountId: state.activePharmaAccountId,
       medicineId: med.id,
       medicineName: med.name,
       quantity: payload.quantity,
-      unitPrice: med.sellingPrice,
+      unitPrice,
       unitCost: med.purchasePrice,
-      totalPrice: med.sellingPrice * payload.quantity,
-      profit: (med.sellingPrice - med.purchasePrice) * payload.quantity,
+      totalPrice: rawTotal,
+      profit,
       paymentMethod: payload.paymentMethod,
       sellerId: currentUser.id,
       sellerName: currentUser.name,
@@ -863,25 +911,372 @@ export default function App() {
       state.activePharmaAccountId,
       currentUser,
       'vente',
-      `${currentUser.name} a vendu ${payload.quantity} ${med.name} à ${formatHourMinuteFR(now)}`
+      `${currentUser.name} a vendu ${payload.quantity} ${med.name} (${formatFCFA(rawTotal)}) à ${formatHourMinuteFR(now)}`
     );
+
+    setState((prev) => {
+      let updatedClients = prev.clients;
+      if (payload.clientId) {
+        updatedClients = prev.clients.map((c) => {
+          if (c.id !== payload.clientId) return c;
+          const currentPts = c.loyaltyPoints ?? 0;
+          const newPts = payload.useLoyaltyDiscount ? 0 : currentPts + earnedPoints;
+          return { ...c, loyaltyPoints: newPts };
+        });
+      }
+
+      return {
+        ...prev,
+        medicines: prev.medicines.map((m) =>
+          m.id === med.id
+            ? {
+                ...m,
+                quantity: Math.max(0, m.quantity - payload.quantity),
+                updatedAt: now.toISOString(),
+              }
+            : m
+        ),
+        sales: [sale, ...prev.sales],
+        activityLogs: [logEntry, ...prev.activityLogs],
+        clients: updatedClients,
+      };
+    });
+
+    return sale;
+  };
+
+  const handleRecordCartSale = (payload: {
+    items: CartSaleItem[];
+    paymentMethod: PaymentMethod;
+    clientId?: string;
+    useLoyaltyDiscount?: boolean;
+  }): Sale[] => {
+    if (!currentUser || payload.items.length === 0) return [];
+    const now = new Date();
+    const recorded: Sale[] = [];
+    const qtyByMed = new Map<string, number>();
+
+    for (const item of payload.items) {
+      const med = state.medicines.find((m) => m.id === item.medicineId);
+      if (!med) continue;
+      const alreadyAllocated = qtyByMed.get(med.id) ?? 0;
+      if (med.quantity - alreadyAllocated < item.quantity) continue;
+      qtyByMed.set(med.id, alreadyAllocated + item.quantity);
+
+      let rawTotal = med.sellingPrice * item.quantity;
+      let profit = (med.sellingPrice - med.purchasePrice) * item.quantity;
+      if (payload.useLoyaltyDiscount) {
+        rawTotal = Math.round(rawTotal * 0.95);
+        profit = Math.round(profit * 0.95);
+      }
+
+      recorded.push({
+        id: generateId('sale'),
+        accountId: state.activePharmaAccountId,
+        medicineId: med.id,
+        medicineName: med.name,
+        quantity: item.quantity,
+        unitPrice: med.sellingPrice,
+        unitCost: med.purchasePrice,
+        totalPrice: rawTotal,
+        profit,
+        paymentMethod: payload.paymentMethod,
+        sellerId: currentUser.id,
+        sellerName: currentUser.name,
+        createdAt: now.toISOString(),
+      });
+    }
+
+    if (recorded.length === 0) return [];
+
+    const grandTotal = recorded.reduce((sum, s) => sum + s.totalPrice, 0);
+    const earnedPoints = Math.floor(grandTotal / 1000) * 10;
+    const summaryText = recorded
+      .map((s) => `${s.quantity} ${s.medicineName}`)
+      .join(', ');
+
+    const logEntry = makeLog(
+      state.activePharmaAccountId,
+      currentUser,
+      'vente',
+      `${currentUser.name} a vendu ${summaryText} (${formatFCFA(grandTotal)}) à ${formatHourMinuteFR(now)}`
+    );
+
+    setState((prev) => {
+      let updatedClients = prev.clients;
+      if (payload.clientId) {
+        updatedClients = prev.clients.map((c) => {
+          if (c.id !== payload.clientId) return c;
+          const currentPts = c.loyaltyPoints ?? 0;
+          const newPts = payload.useLoyaltyDiscount ? 0 : currentPts + earnedPoints;
+          return { ...c, loyaltyPoints: newPts };
+        });
+      }
+
+      return {
+        ...prev,
+        medicines: prev.medicines.map((m) => {
+          const soldQty = qtyByMed.get(m.id);
+          if (!soldQty) return m;
+          return {
+            ...m,
+            quantity: Math.max(0, m.quantity - soldQty),
+            updatedAt: now.toISOString(),
+          };
+        }),
+        sales: [...recorded, ...prev.sales],
+        activityLogs: [logEntry, ...prev.activityLogs],
+        clients: updatedClients,
+      };
+    });
+
+    return recorded;
+  };
+
+  const handleCreateSupplierOrder = (payload: {
+    supplierName: string;
+    items: {
+      medicineId?: string;
+      medicineName: string;
+      quantity: number;
+      unitCost?: number;
+    }[];
+    autoGenerated?: boolean;
+  }) => {
+    const now = new Date();
+    const order: SupplierOrder = {
+      id: generateId('sup'),
+      accountId: state.activePharmaAccountId,
+      supplierName: payload.supplierName,
+      items: payload.items,
+      status: 'en_attente',
+      autoGenerated: payload.autoGenerated ?? true,
+      expectedDeliveryText: 'Livraison demain matin',
+      createdAt: now.toISOString(),
+    };
+    setState((prev) => {
+      const actor = prev.members.find((m) => m.id === prev.currentUserId);
+      const itemSummary = payload.items
+        .map((i) => `${i.quantity} ${i.medicineName}`)
+        .join(', ');
+      const nextLogs = actor
+        ? [
+            makeLog(
+              prev.activePharmaAccountId,
+              actor,
+              'stock',
+              `${actor.name} a envoyé une commande auto à ${payload.supplierName} (${itemSummary}) à ${formatHourMinuteFR(now)}`
+            ),
+            ...prev.activityLogs,
+          ]
+        : prev.activityLogs;
+      return {
+        ...prev,
+        supplierOrders: [order, ...(prev.supplierOrders ?? [])],
+        activityLogs: nextLogs,
+      };
+    });
+  };
+
+  const handleMarkSupplierOrderReceived = (orderId: string) => {
+    const now = new Date();
+    setState((prev) => {
+      const order = (prev.supplierOrders ?? []).find((o) => o.id === orderId);
+      if (!order || order.status === 'recue') return prev;
+      const addByMedId = new Map<string, number>();
+      for (const item of order.items) {
+        if (item.medicineId) {
+          addByMedId.set(
+            item.medicineId,
+            (addByMedId.get(item.medicineId) ?? 0) + item.quantity
+          );
+        }
+      }
+      const actor = prev.members.find((m) => m.id === prev.currentUserId);
+      const nextLogs = actor
+        ? [
+            makeLog(
+              prev.activePharmaAccountId,
+              actor,
+              'stock',
+              `${actor.name} a réceptionné la commande ${order.supplierName} à ${formatHourMinuteFR(now)}`
+            ),
+            ...prev.activityLogs,
+          ]
+        : prev.activityLogs;
+      return {
+        ...prev,
+        medicines: prev.medicines.map((m) => {
+          const added = addByMedId.get(m.id);
+          if (!added) return m;
+          return {
+            ...m,
+            quantity: m.quantity + added,
+            updatedAt: now.toISOString(),
+          };
+        }),
+        supplierOrders: (prev.supplierOrders ?? []).map((o) =>
+          o.id === orderId
+            ? { ...o, status: 'recue' as const, receivedAt: now.toISOString() }
+            : o
+        ),
+        activityLogs: nextLogs,
+      };
+    });
+  };
+
+  const handleToggleAutoOrder = (enabled: boolean) => {
+    setState((prev) => ({
+      ...prev,
+      accounts: prev.accounts.map((acc) =>
+        acc.id === prev.activePharmaAccountId
+          ? { ...acc, autoOrderEnabled: enabled }
+          : acc
+      ),
+    }));
+  };
+
+  const handleCreateDeliveryOrder = (payload: {
+    accountId: string;
+    pharmacyName: string;
+    clientName: string;
+    clientPhone: string;
+    district: string;
+    street: string;
+    landmark: string;
+    items: DeliveryOrderItem[];
+    paymentMethod: PaymentMethod;
+  }): DeliveryOrder => {
+    const subtotal = payload.items.reduce(
+      (sum, item) => sum + item.unitPrice * item.quantity,
+      0
+    );
+    const deliveryFee = 1000;
+    const newOrder: DeliveryOrder = {
+      id: generateId('del'),
+      accountId: payload.accountId,
+      pharmacyName: payload.pharmacyName,
+      clientName: payload.clientName,
+      clientPhone: payload.clientPhone,
+      district: payload.district,
+      street: payload.street,
+      landmark: payload.landmark,
+      items: payload.items,
+      subtotal,
+      deliveryFee,
+      totalAmount: subtotal + deliveryFee,
+      paymentMethod: payload.paymentMethod,
+      status: 'recue',
+      driverName: 'Patrick Nkouka',
+      driverPhone: '+242 06 882 14 90',
+      createdAt: new Date().toISOString(),
+    };
+    setState((prev) => ({
+      ...prev,
+      deliveryOrders: [newOrder, ...(prev.deliveryOrders ?? [])],
+    }));
+    setLatestDeliveryOrderId(newOrder.id);
+    return newOrder;
+  };
+
+  const handleUpdateDeliveryStatus = (orderId: string, nextStatus: DeliveryStatus) => {
+    setState((prev) => ({
+      ...prev,
+      deliveryOrders: (prev.deliveryOrders ?? []).map((o) =>
+        o.id === orderId ? { ...o, status: nextStatus } : o
+      ),
+    }));
+  };
+
+  const handleAddClient = (payload: {
+    name: string;
+    phone: string;
+    district: string;
+    diseases: string[];
+    usualMedicines: string[];
+  }) => {
+    const newClient: PhClient = {
+      id: generateId('client'),
+      accountId: state.activePharmaAccountId,
+      name: payload.name,
+      phone: payload.phone,
+      district: payload.district,
+      diseases: payload.diseases,
+      usualMedicines: payload.usualMedicines,
+      loyaltyPoints: 0,
+      prescriptions: [],
+      createdAt: new Date().toISOString(),
+    };
+    setState((prev) => ({
+      ...prev,
+      clients: [newClient, ...prev.clients],
+    }));
+  };
+
+  const handleAddPrescription = (clientId: string, note: string, imageUrl?: string) => {
+    const now = new Date().toISOString();
+    setState((prev) => ({
+      ...prev,
+      clients: prev.clients.map((c) =>
+        c.id === clientId
+          ? {
+              ...c,
+              prescriptions: [
+                { id: generateId('presc'), date: now, note, imageUrl },
+                ...c.prescriptions,
+              ],
+            }
+          : c
+      ),
+    }));
+  };
+
+  const handleAddSubscription = (payload: {
+    clientId: string;
+    disease: 'Tension' | 'Diabète' | 'Asthme' | 'Autre';
+    packType: 'tension' | 'diabete' | 'asthme';
+    renewalDay: number;
+  }) => {
+    const client = state.clients.find((c) => c.id === payload.clientId);
+    if (!client) return;
+
+    const prices = { tension: 15000, diabete: 20000, asthme: 12000 };
+    const names = {
+      tension: 'Pack Tension (Médicaments + Contrôle tension)',
+      diabete: 'Pack Diabète (Médicaments + Contrôle glycémie)',
+      asthme: 'Pack Asthme (Inhalateur + Suivi)',
+    };
+
+    const newSub: ChronicSubscription = {
+      id: generateId('sub'),
+      accountId: state.activePharmaAccountId,
+      clientId: client.id,
+      clientName: client.name,
+      clientPhone: client.phone,
+      disease: payload.disease,
+      packType: payload.packType,
+      packName: names[payload.packType],
+      monthlyPrice: prices[payload.packType],
+      startDate: new Date().toISOString(),
+      renewalDay: payload.renewalDay,
+      status: 'actif',
+      preparedThisMonth: false,
+      createdAt: new Date().toISOString(),
+    };
 
     setState((prev) => ({
       ...prev,
-      medicines: prev.medicines.map((m) =>
-        m.id === med.id
-          ? {
-              ...m,
-              quantity: Math.max(0, m.quantity - payload.quantity),
-              updatedAt: now.toISOString(),
-            }
-          : m
-      ),
-      sales: [sale, ...prev.sales],
-      activityLogs: [logEntry, ...prev.activityLogs],
+      chronicSubscriptions: [newSub, ...prev.chronicSubscriptions],
     }));
+  };
 
-    return sale;
+  const handleTogglePrepared = (subId: string) => {
+    setState((prev) => ({
+      ...prev,
+      chronicSubscriptions: prev.chronicSubscriptions.map((s) =>
+        s.id === subId ? { ...s, preparedThisMonth: !s.preparedThisMonth } : s
+      ),
+    }));
   };
 
   const handleCancelSale = (saleId: string) => {
@@ -1055,6 +1450,416 @@ export default function App() {
     setView('pharmapro');
   };
 
+  // --- 7 Nouvelles fonctionnalités ---
+  const handleAddHealthRecord = (
+    clientId: string,
+    record: Omit<HealthRecord, 'id'>
+  ) => {
+    const newRecord: HealthRecord = {
+      ...record,
+      id: generateId('hr'),
+    };
+    setState((prev) => ({
+      ...prev,
+      clients: prev.clients.map((c) =>
+        c.id === clientId
+          ? { ...c, healthRecords: [newRecord, ...(c.healthRecords ?? [])] }
+          : c
+      ),
+    }));
+  };
+
+  const handleUpdateAllergies = (clientId: string, allergies: string[]) => {
+    setState((prev) => ({
+      ...prev,
+      clients: prev.clients.map((c) =>
+        c.id === clientId ? { ...c, allergies } : c
+      ),
+    }));
+  };
+
+  const handleToggleWhatsappReminders = (enabled: boolean) => {
+    setState((prev) => ({
+      ...prev,
+      accounts: prev.accounts.map((acc) =>
+        acc.id === (activePharma?.id ?? prev.activePharmaAccountId)
+          ? { ...acc, whatsappRemindersEnabled: enabled }
+          : acc
+      ),
+    }));
+  };
+
+  const handleUpdateWhatsappTemplate = (template: string) => {
+    setState((prev) => ({
+      ...prev,
+      accounts: prev.accounts.map((acc) =>
+        acc.id === (activePharma?.id ?? prev.activePharmaAccountId)
+          ? { ...acc, whatsappTemplate: template }
+          : acc
+      ),
+    }));
+  };
+
+  const handleSendWhatsappReminder = (client: PhClient, messageText: string) => {
+    const accId = activePharma?.id ?? state.activePharmaAccountId;
+    const now = new Date();
+    const dateLabel = `${String(now.getDate()).padStart(2, '0')}/${String(
+      now.getMonth() + 1
+    ).padStart(2, '0')}`;
+    const newLog: WhatsAppReminderLog = {
+      id: generateId('wa'),
+      accountId: accId,
+      clientId: client.id,
+      clientName: client.name,
+      clientPhone: client.phone,
+      disease: client.diseases[0] ?? 'Suivi chronique',
+      medicineName: client.usualMedicines[0] ?? 'Renouvellement mensuel',
+      messageText,
+      sentAt: now.toISOString(),
+      dateLabel,
+      status: 'en_attente',
+    };
+    setState((prev) => ({
+      ...prev,
+      whatsappReminders: [newLog, ...(prev.whatsappReminders ?? [])],
+    }));
+  };
+
+  const handleSimulateWhatsappReplyYes = (reminderId: string) => {
+    const reminder = (state.whatsappReminders ?? []).find(
+      (r) => r.id === reminderId
+    );
+    if (!reminder) return;
+    const accId = reminder.accountId || activePharma?.id || state.activePharmaAccountId;
+    const client = state.clients.find((c) => c.id === reminder.clientId);
+    const accMeds = state.medicines.filter(
+      (m) => m.accountId === accId && m.quantity > 0
+    );
+
+    const matchedItems: CartSaleItem[] = [];
+    const targetNames = [
+      reminder.medicineName,
+      ...(client?.usualMedicines ?? []),
+    ].filter(Boolean);
+
+    for (const rawName of targetNames) {
+      const token = rawName.toLowerCase().split(' ')[0];
+      const found = accMeds.find(
+        (m) =>
+          m.name.toLowerCase().includes(token) &&
+          !matchedItems.some((i) => i.medicineId === m.id)
+      );
+      if (found) {
+        matchedItems.push({
+          medicineId: found.id,
+          medicineName: found.name,
+          quantity: 1,
+          unitPrice: found.sellingPrice,
+        });
+      }
+    }
+    if (matchedItems.length === 0 && accMeds[0]) {
+      matchedItems.push({
+        medicineId: accMeds[0].id,
+        medicineName: accMeds[0].name,
+        quantity: 1,
+        unitPrice: accMeds[0].sellingPrice,
+      });
+    }
+
+    setState((prev) => ({
+      ...prev,
+      whatsappReminders: (prev.whatsappReminders ?? []).map((r) =>
+        r.id === reminderId ? { ...r, status: 'oui' as const } : r
+      ),
+    }));
+
+    if (matchedItems.length > 0) {
+      setPendingCartItems(matchedItems);
+      setHomeWhatsappOpen(false);
+      setView('pharmapro');
+    }
+  };
+
+  const handleRegisterWithReferral = (payload: {
+    referralCode: string;
+    friendName: string;
+    friendPhone: string;
+    friendDistrict: string;
+  }): { ok: boolean; message: string } => {
+    const codeNorm = payload.referralCode.trim().toLowerCase();
+    const accId = activePharma?.id ?? state.activePharmaAccountId;
+    const referrer = state.clients.find(
+      (c) =>
+        c.accountId === accId &&
+        (c.referralCode ?? '').trim().toLowerCase() === codeNorm
+    );
+    if (!referrer) {
+      return {
+        ok: false,
+        message: 'Code de parrainage introuvable. Vérifiez par ex. Marie123.',
+      };
+    }
+    const cleanFirst =
+      payload.friendName.trim().split(' ')[0].replace(/[^a-zA-Z0-9]/g, '') ||
+      'Ami';
+    const newClient: PhClient = {
+      id: generateId('client'),
+      accountId: accId,
+      name: payload.friendName.trim(),
+      phone: payload.friendPhone.trim(),
+      district: payload.friendDistrict.trim() || 'Brazzaville',
+      diseases: [],
+      usualMedicines: [],
+      loyaltyPoints: 500,
+      prescriptions: [],
+      referralCode: `${cleanFirst}${Math.floor(100 + Math.random() * 899)}`,
+      referredCount: 0,
+      referredBy: referrer.name,
+      createdAt: new Date().toISOString(),
+    };
+    setState((prev) => ({
+      ...prev,
+      clients: [
+        newClient,
+        ...prev.clients.map((c) =>
+          c.id === referrer.id
+            ? {
+                ...c,
+                loyaltyPoints: (c.loyaltyPoints ?? 0) + 500,
+                referredCount: (c.referredCount ?? 0) + 1,
+              }
+            : c
+        ),
+      ],
+    }));
+    return {
+      ok: true,
+      message: `Bravo ! ${referrer.name} et ${newClient.name} ont reçu +500 points chacun.`,
+    };
+  };
+
+  const handleCreateAppointment = (payload: {
+    clientName: string;
+    clientPhone: string;
+    date: string;
+    time: string;
+    motif: AppointmentMotif;
+  }) => {
+    const newAppt: PharmacistAppointment = {
+      id: generateId('rdv'),
+      accountId: activePharma?.id ?? state.activePharmaAccountId,
+      clientName: payload.clientName,
+      clientPhone: payload.clientPhone,
+      date: payload.date,
+      time: payload.time,
+      motif: payload.motif,
+      status: 'en_attente',
+      reminderSent: false,
+      createdAt: new Date().toISOString(),
+    };
+    setState((prev) => ({
+      ...prev,
+      appointments: [newAppt, ...(prev.appointments ?? [])],
+    }));
+  };
+
+  const handleUpdateAppointmentStatus = (
+    id: string,
+    status: PharmacistAppointment['status'],
+    newDate?: string,
+    newTime?: string
+  ) => {
+    setState((prev) => ({
+      ...prev,
+      appointments: (prev.appointments ?? []).map((a) =>
+        a.id === id
+          ? {
+              ...a,
+              status,
+              date: newDate ?? a.date,
+              time: newTime ?? a.time,
+            }
+          : a
+      ),
+    }));
+  };
+
+  const handleMarkAppointmentReminderSent = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      appointments: (prev.appointments ?? []).map((a) =>
+        a.id === id ? { ...a, reminderSent: true } : a
+      ),
+    }));
+  };
+
+  const handleAddBaby = (payload: {
+    babyName: string;
+    parentName: string;
+    parentPhone: string;
+    birthDate: string;
+    weightKg: number;
+  }) => {
+    const newBaby: BabyProfile = {
+      id: generateId('baby'),
+      accountId: activePharma?.id ?? state.activePharmaAccountId,
+      ...payload,
+      createdAt: new Date().toISOString(),
+    };
+    setState((prev) => ({
+      ...prev,
+      babyProfiles: [newBaby, ...(prev.babyProfiles ?? [])],
+    }));
+  };
+
+  const handleReserveVaccine = (babyId: string, label: string) => {
+    setState((prev) => ({
+      ...prev,
+      babyProfiles: (prev.babyProfiles ?? []).map((b) =>
+        b.id === babyId
+          ? { ...b, lastVaccineReserved: label }
+          : b
+      ),
+    }));
+  };
+
+  const handleOrderBabyPack = (items: CartSaleItem[]) => {
+    setPendingCartItems(items);
+  };
+
+  const handleCreateTontine = (payload: {
+    name: string;
+    monthlyAmount: number;
+    maxMembers: number;
+  }) => {
+    const newTontine: HealthTontine = {
+      id: generateId('tont'),
+      accountId: activePharma?.id ?? state.activePharmaAccountId,
+      name: payload.name,
+      monthlyAmount: payload.monthlyAmount,
+      maxMembers: payload.maxMembers,
+      currentWinnerName: 'À tirer au sort',
+      currentPotAmount: payload.monthlyAmount * payload.maxMembers,
+      members: [],
+      createdAt: new Date().toISOString(),
+    };
+    setState((prev) => ({
+      ...prev,
+      tontines: [newTontine, ...(prev.tontines ?? [])],
+    }));
+  };
+
+  const handleAddTontineMember = (
+    tontineId: string,
+    payload: { name: string; phone: string }
+  ) => {
+    setState((prev) => ({
+      ...prev,
+      tontines: (prev.tontines ?? []).map((t) =>
+        t.id === tontineId
+          ? {
+              ...t,
+              members: [
+                ...t.members,
+                {
+                  id: generateId('tm'),
+                  name: payload.name,
+                  phone: payload.phone,
+                  paidThisMonth: false,
+                  alreadyWon: false,
+                },
+              ],
+            }
+          : t
+      ),
+    }));
+  };
+
+  const handlePayTontineContribution = (
+    tontineId: string,
+    memberId: string,
+    method: PaymentMethod
+  ) => {
+    setState((prev) => ({
+      ...prev,
+      tontines: (prev.tontines ?? []).map((t) =>
+        t.id === tontineId
+          ? {
+              ...t,
+              members: t.members.map((m) =>
+                m.id === memberId
+                  ? { ...m, paidThisMonth: true, paymentMethod: method }
+                  : m
+              ),
+            }
+          : t
+      ),
+    }));
+  };
+
+  const handlePickMonthlyWinner = (tontineId: string, memberId?: string) => {
+    const monthLabel = new Date().toLocaleDateString('fr-FR', {
+      month: 'long',
+      year: 'numeric',
+    });
+    setState((prev) => ({
+      ...prev,
+      tontines: (prev.tontines ?? []).map((t) => {
+        if (t.id !== tontineId) return t;
+        const candidates = t.members.filter((m) => !m.alreadyWon);
+        const chosen = memberId
+          ? t.members.find((m) => m.id === memberId)
+          : candidates.find((m) => m.isNextMonthWinner) ?? candidates[0];
+        if (!chosen) return t;
+        return {
+          ...t,
+          currentWinnerName: chosen.name,
+          currentPotAmount:
+            t.monthlyAmount * Math.max(t.maxMembers, t.members.length),
+          members: t.members.map((m) =>
+            m.id === chosen.id
+              ? {
+                  ...m,
+                  alreadyWon: true,
+                  wonMonthLabel: monthLabel,
+                  isNextMonthWinner: false,
+                }
+              : m
+          ),
+        };
+      }),
+    }));
+  };
+
+  const handleSetNextMonthWinner = (tontineId: string, memberId: string) => {
+    setState((prev) => ({
+      ...prev,
+      tontines: (prev.tontines ?? []).map((t) =>
+        t.id === tontineId
+          ? {
+              ...t,
+              members: t.members.map((m) => ({
+                ...m,
+                isNextMonthWinner: m.id === memberId,
+              })),
+            }
+          : t
+      ),
+    }));
+  };
+
+  const handleToggleOnDutyToday = (enabled: boolean) => {
+    setState((prev) => ({
+      ...prev,
+      accounts: prev.accounts.map((acc) =>
+        acc.id === (activePharma?.id ?? prev.activePharmaAccountId)
+          ? { ...acc, isOnDutyToday: enabled }
+          : acc
+      ),
+    }));
+  };
+
   return (
     <>
       {view === 'accueil' && (
@@ -1063,6 +1868,15 @@ export default function App() {
           onToggleTheme={toggleTheme}
           onNavigate={setView}
           onOpenSubscribe={openSubscribe}
+          onOpenScanPrescription={() => setScanOpen(true)}
+          onOpenDeliveryOrder={() => setDeliveryOpen(true)}
+          onOpenOnDutyPharmacies={() => setOnDutyOpen(true)}
+          onOpenHealthBook={() => setHealthBookOpen(true)}
+          onOpenReferral={() => setReferralOpen(true)}
+          onOpenAppointment={() => setAppointmentOpen(true)}
+          onOpenBabySpace={() => setBabyOpen(true)}
+          onOpenTontine={() => setTontineOpen(true)}
+          onOpenWhatsAppReminders={() => setHomeWhatsappOpen(true)}
         />
       )}
 
@@ -1081,6 +1895,17 @@ export default function App() {
               sales={state.sales}
               payments={state.payments}
               requests={state.requests}
+              clients={state.clients}
+              chronicSubscriptions={state.chronicSubscriptions}
+              supplierOrders={state.supplierOrders ?? []}
+              deliveryOrders={state.deliveryOrders ?? []}
+              whatsappReminders={state.whatsappReminders ?? []}
+              appointments={state.appointments ?? []}
+              babyProfiles={state.babyProfiles ?? []}
+              tontines={state.tontines ?? []}
+              pendingCartItems={pendingCartItems}
+              onClearPendingCartItems={() => setPendingCartItems([])}
+              onOpenScanPrescription={() => setScanOpen(true)}
               onLogout={handleLogout}
               onNavigate={setView}
               onSubmitRenewalRequest={handleSubmitRenewalRequest}
@@ -1089,11 +1914,37 @@ export default function App() {
               onDeleteMedicine={handleDeleteMedicine}
               onApplyInventory={handleApplyInventory}
               onRecordSale={handleRecordSale}
+              onRecordCartSale={handleRecordCartSale}
               onCancelSale={handleCancelSale}
+              onAddClient={handleAddClient}
+              onAddPrescription={handleAddPrescription}
+              onAddSubscription={handleAddSubscription}
+              onTogglePrepared={handleTogglePrepared}
+              onCreateSupplierOrder={handleCreateSupplierOrder}
+              onMarkSupplierOrderReceived={handleMarkSupplierOrderReceived}
+              onToggleAutoOrder={handleToggleAutoOrder}
+              onUpdateDeliveryStatus={handleUpdateDeliveryStatus}
               onAddMember={handleAddMember}
               onUpdateMember={handleUpdateMember}
               onToggleMemberActive={handleToggleMemberActive}
               onDeleteMember={handleDeleteMember}
+              onAddHealthRecord={handleAddHealthRecord}
+              onUpdateAllergies={handleUpdateAllergies}
+              onToggleWhatsappReminders={handleToggleWhatsappReminders}
+              onUpdateWhatsappTemplate={handleUpdateWhatsappTemplate}
+              onSendWhatsappReminder={handleSendWhatsappReminder}
+              onSimulateWhatsappReplyYes={handleSimulateWhatsappReplyYes}
+              onUpdateAppointmentStatus={handleUpdateAppointmentStatus}
+              onMarkAppointmentReminderSent={handleMarkAppointmentReminderSent}
+              onAddBaby={handleAddBaby}
+              onReserveVaccine={handleReserveVaccine}
+              onOrderBabyPack={handleOrderBabyPack}
+              onCreateTontine={handleCreateTontine}
+              onAddTontineMember={handleAddTontineMember}
+              onPayTontineContribution={handlePayTontineContribution}
+              onPickMonthlyWinner={handlePickMonthlyWinner}
+              onSetNextMonthWinner={handleSetNextMonthWinner}
+              onToggleOnDutyToday={handleToggleOnDutyToday}
             />
           ) : (
             <PharmacyLoginView
@@ -1158,6 +2009,111 @@ export default function App() {
         open={subscribeOpen}
         onClose={() => setSubscribeOpen(false)}
         onSubmitRequest={handleSubmitNewRequest}
+      />
+
+      <ScanPrescriptionModal
+        open={scanOpen}
+        onClose={() => setScanOpen(false)}
+        medicines={state.medicines.filter(
+          (m) => m.accountId === (activePharma?.id ?? state.activePharmaAccountId)
+        )}
+        onAddToCart={(items) => {
+          setPendingCartItems(items);
+          setView('pharmapro');
+        }}
+      />
+
+      <DeliveryOrderModal
+        open={deliveryOpen}
+        onClose={() => setDeliveryOpen(false)}
+        pharmacyName={activePharma?.name ?? 'Pharmacie de la Paix'}
+        pharmacyAccountId={activePharma?.id ?? state.activePharmaAccountId}
+        medicines={state.medicines.filter(
+          (m) => m.accountId === (activePharma?.id ?? state.activePharmaAccountId)
+        )}
+        latestDeliveryOrder={
+          (state.deliveryOrders ?? []).find(
+            (d) => d.id === latestDeliveryOrderId
+          ) ??
+          (state.deliveryOrders ?? [])[0] ??
+          null
+        }
+        onCreateDeliveryOrder={handleCreateDeliveryOrder}
+      />
+
+      {activePharma && (
+        <OnDutyPharmaciesModal
+          open={onDutyOpen}
+          onClose={() => setOnDutyOpen(false)}
+          activeAccount={activePharma}
+        />
+      )}
+
+      <ClientHealthBookModal
+        open={healthBookOpen}
+        onClose={() => setHealthBookOpen(false)}
+        clients={state.clients.filter(
+          (c) => c.accountId === (activePharma?.id ?? state.activePharmaAccountId)
+        )}
+      />
+
+      <ReferralModal
+        open={referralOpen}
+        onClose={() => setReferralOpen(false)}
+        clients={state.clients.filter(
+          (c) => c.accountId === (activePharma?.id ?? state.activePharmaAccountId)
+        )}
+        onRegisterWithReferral={handleRegisterWithReferral}
+      />
+
+      <AppointmentModal
+        open={appointmentOpen}
+        onClose={() => setAppointmentOpen(false)}
+        pharmacyName={activePharma?.name ?? 'Pharmacie de la Paix'}
+        onCreateAppointment={handleCreateAppointment}
+      />
+
+      <BabySpaceModal
+        open={babyOpen}
+        onClose={() => setBabyOpen(false)}
+        medicines={state.medicines.filter(
+          (m) => m.accountId === (activePharma?.id ?? state.activePharmaAccountId)
+        )}
+        babies={(state.babyProfiles ?? []).filter(
+          (b) => b.accountId === (activePharma?.id ?? state.activePharmaAccountId)
+        )}
+        onAddBaby={handleAddBaby}
+        onReserveVaccine={handleReserveVaccine}
+        onOrderBabyPack={handleOrderBabyPack}
+      />
+
+      <TontineClientModal
+        open={tontineOpen}
+        onClose={() => setTontineOpen(false)}
+        tontines={(state.tontines ?? []).filter(
+          (t) => t.accountId === (activePharma?.id ?? state.activePharmaAccountId)
+        )}
+        onPayTontineContribution={handlePayTontineContribution}
+      />
+
+      <WhatsAppRemindersModal
+        open={homeWhatsappOpen}
+        onClose={() => setHomeWhatsappOpen(false)}
+        clients={state.clients.filter(
+          (c) => c.accountId === (activePharma?.id ?? state.activePharmaAccountId)
+        )}
+        reminders={(state.whatsappReminders ?? []).filter(
+          (w) => w.accountId === (activePharma?.id ?? state.activePharmaAccountId)
+        )}
+        enabled={activePharma?.whatsappRemindersEnabled ?? true}
+        template={
+          activePharma?.whatsappTemplate ??
+          'Bonjour {nom}, ton médicament {maladie} finit demain, tu veux qu’on te prépare le renouvellement ? Réponds OUI'
+        }
+        onToggleEnabled={handleToggleWhatsappReminders}
+        onUpdateTemplate={handleUpdateWhatsappTemplate}
+        onSendReminder={handleSendWhatsappReminder}
+        onSimulateReplyYes={handleSimulateWhatsappReplyYes}
       />
     </>
   );
